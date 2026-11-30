@@ -234,6 +234,13 @@ class TrialState(enum.IntEnum):
 class PersistedTrial:
     """Status and results of a Trial.
 
+    A trial obtained from a study or a storage is a snapshot: it does not follow later updates
+    to the trial, and it stays readable after the trial is discarded with ``discard_trials()``.
+    The snapshot shares its data with the storage instead of copying it, so a discarded trial is
+    released from memory only once every ``PersistedTrial`` (and attribute view) referring to it
+    is gone. Avoid keeping the result of ``get_trials()`` around for long if discarded trials
+    should be freed promptly.
+
     Attributes:
         number: Unique and consecutive number of Trial for each Study.
         study_id: An associated study's id.
