@@ -140,10 +140,14 @@ impl AttrKind {
     }
 }
 
+type DecodedAttrs = HashMap<AttrKey, Py<PyAny>>;
+
 /// Read-only mapping of the user or system attributes of a trial.
 ///
 /// The view shares the trial snapshot it was created from, so it stays readable even after the
-/// trial is discarded from the storage. Values are decoded with [`decode_attr_value`].
+/// trial is discarded from the storage. The attributes of a finished trial are decoded once and
+/// kept with the trial, as Optuna keeps them in `FrozenTrial`; those of an unfinished trial are
+/// decoded with [`decode_attr_value`] on every access.
 #[pyclass(name = "AttrsDictView")]
 pub struct AttrsDictView {
     trial: Arc<PersistedTrial>,
@@ -155,7 +159,29 @@ impl AttrsDictView {
         AttrsDictView { trial, kind }
     }
 
-    fn decode(&self, py: Python<'_>, text: &str) -> PyResult<Py<PyAny>> {
+    fn decoded_attrs(&self, py: Python<'_>) -> PyResult<Option<&DecodedAttrs>> {
+        if !self.trial.is_finished() {
+            return Ok(None);
+        }
+        if let Some(decoded) = self.trial.binding_cache.get::<DecodedAttrs>() {
+            return Ok(Some(decoded));
+        }
+        let mut decoded = DecodedAttrs::with_capacity(self.trial.attrs.len());
+        for (key, value) in &self.trial.attrs {
+            decoded.insert(
+                key.clone(),
+                json_function(py, &JSON_LOADS, "loads")?
+                    .call1((value,))?
+                    .unbind(),
+            );
+        }
+        Ok(self.trial.binding_cache.get_or_set(decoded))
+    }
+
+    fn decode(&self, py: Python<'_>, key: &AttrKey, text: &str) -> PyResult<Py<PyAny>> {
+        if let Some(value) = self.decoded_attrs(py)?.and_then(|decoded| decoded.get(key)) {
+            return Ok(value.clone_ref(py));
+        }
         decode_attr_value(py, text)
     }
 
@@ -164,32 +190,30 @@ impl AttrsDictView {
         f(&self.trial.attrs)
     }
 
-    pub(crate) fn get_value(&self, key: &str) -> PyResult<Option<String>> {
+    fn lookup(&self, py: Python<'_>, key: &str) -> PyResult<Option<Py<PyAny>>> {
         let lookup_key = self.kind.to_key(key);
-        self.with_attrs(|attrs| Ok(attrs.get(&lookup_key).cloned()))
+        match self.trial.attrs.get(&lookup_key) {
+            Some(value) => Ok(Some(self.decode(py, &lookup_key, value)?)),
+            None => Ok(None),
+        }
     }
 
-    fn collect_entries(&self) -> PyResult<Vec<(String, String)>> {
-        self.with_attrs(|attrs| {
-            let mut entries = Vec::new();
-            for (key, value) in attrs {
-                if !self.kind.matches(key) {
-                    continue;
-                }
-                let key = match key {
-                    AttrKey::User(k) => k.as_str(),
-                    AttrKey::System(k) => k.as_str(),
-                };
-                entries.push((key.to_string(), value.clone()));
-            }
-            Ok(entries)
-        })
+    fn collect_entries(&self, py: Python<'_>) -> PyResult<Vec<(String, Py<PyAny>)>> {
+        let mut entries = Vec::new();
+        for (key, value) in &self.trial.attrs {
+            let name = match (self.kind, key) {
+                (AttrKind::User, AttrKey::User(k)) | (AttrKind::System, AttrKey::System(k)) => k,
+                _ => continue,
+            };
+            entries.push((name.to_string(), self.decode(py, key, value)?));
+        }
+        Ok(entries)
     }
 
     pub(crate) fn to_pydict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
         let dict = PyDict::new(py);
-        for (key, value) in self.collect_entries()? {
-            dict.set_item(key, self.decode(py, &value)?)?;
+        for (key, value) in self.collect_entries(py)? {
+            dict.set_item(key, value)?;
         }
         Ok(dict.unbind())
     }
@@ -220,20 +244,20 @@ impl AttrsDictView {
     }
 
     fn __getitem__(&self, py: Python<'_>, key: &str) -> PyResult<Py<PyAny>> {
-        match self.get_value(key)? {
-            Some(value) => self.decode(py, &value),
+        match self.lookup(py, key)? {
+            Some(value) => Ok(value),
             None => Err(PyKeyError::new_err(key.to_string())),
         }
     }
 
     fn __contains__(&self, key: &str) -> PyResult<bool> {
-        Ok(self.get_value(key)?.is_some())
+        Ok(self.trial.attrs.contains_key(&self.kind.to_key(key)))
     }
 
     #[pyo3(signature = (key, default=None))]
     fn get(&self, py: Python<'_>, key: &str, default: Option<Py<PyAny>>) -> PyResult<Py<PyAny>> {
-        match self.get_value(key)? {
-            Some(value) => self.decode(py, &value),
+        match self.lookup(py, key)? {
+            Some(value) => Ok(value),
             None => Ok(default.unwrap_or_else(|| py.None())),
         }
     }
@@ -256,17 +280,15 @@ impl AttrsDictView {
     }
 
     fn values(&self, py: Python<'_>) -> PyResult<Vec<Py<PyAny>>> {
-        self.collect_entries()?
-            .iter()
-            .map(|(_, value)| self.decode(py, value))
-            .collect()
+        Ok(self
+            .collect_entries(py)?
+            .into_iter()
+            .map(|(_, value)| value)
+            .collect())
     }
 
     fn items(&self, py: Python<'_>) -> PyResult<Vec<(String, Py<PyAny>)>> {
-        self.collect_entries()?
-            .into_iter()
-            .map(|(key, value)| Ok((key, self.decode(py, &value)?)))
-            .collect()
+        self.collect_entries(py)
     }
 
     fn to_dict(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
