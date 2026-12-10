@@ -1,5 +1,6 @@
+use std::any::Any;
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use crate::attr::{
     category_labels_to_attrs, extract_fixed_params, json_to_plain, AttrFormat, AttrKey, Attrs,
@@ -310,6 +311,34 @@ impl Trial {
     }
 }
 
+/// A slot for data that language bindings derive from a [`PersistedTrial`].
+#[derive(Default)]
+pub struct BindingCache(OnceLock<Box<dyn Any + Send + Sync>>);
+
+impl BindingCache {
+    pub fn get<T: Any>(&self) -> Option<&T> {
+        self.0.get().and_then(|value| value.downcast_ref::<T>())
+    }
+
+    /// Stores `value` unless another thread stored one first, and returns the stored value.
+    pub fn get_or_set<T: Any + Send + Sync>(&self, value: T) -> Option<&T> {
+        let _ = self.0.set(Box::new(value));
+        self.get()
+    }
+}
+
+impl Clone for BindingCache {
+    fn clone(&self) -> Self {
+        BindingCache::default()
+    }
+}
+
+impl std::fmt::Debug for BindingCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BindingCache")
+    }
+}
+
 /// Storage-side representation of a trial.
 ///
 /// This corresponds to Optuna's `FrozenTrial`, but it stores user and system attributes as
@@ -337,6 +366,11 @@ pub struct PersistedTrial {
     pub datetime_start: Option<String>,
     /// When the trial finished, in the same representation as [`Self::datetime_start`].
     pub datetime_complete: Option<String>,
+    /// Data that language bindings derive from this snapshot, such as decoded attribute values.
+    ///
+    /// Only finished trials should be cached, because they are never updated. Cloning a trial,
+    /// as copy-on-write updates do, starts with an empty cache.
+    pub binding_cache: BindingCache,
 }
 impl PersistedTrial {
     /// Creates a new running trial with no parameters or attributes.
@@ -352,6 +386,7 @@ impl PersistedTrial {
             attrs: Attrs::new(),
             datetime_start: None,
             datetime_complete: None,
+            binding_cache: BindingCache::default(),
         }
     }
 

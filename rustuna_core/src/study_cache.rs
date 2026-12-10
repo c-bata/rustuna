@@ -115,6 +115,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
             Some(Arc::new(PersistedTrial {
                 id: 1,
@@ -127,6 +128,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
             Some(Arc::new(PersistedTrial {
                 id: 2,
@@ -139,6 +141,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
             Some(Arc::new(PersistedTrial {
                 id: 3,
@@ -166,6 +169,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
         ];
 
@@ -190,6 +194,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
             Some(Arc::new(PersistedTrial {
                 id: 1,
@@ -202,6 +207,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
             Some(Arc::new(PersistedTrial {
                 id: 2,
@@ -214,6 +220,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
             Some(Arc::new(PersistedTrial {
                 id: 3,
@@ -226,6 +233,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
             Some(Arc::new(PersistedTrial {
                 id: 4,
@@ -238,6 +246,7 @@ mod tests {
                 attrs: Attrs::new(),
                 datetime_start: None,
                 datetime_complete: None,
+                binding_cache: Default::default(),
             })),
         ];
 
